@@ -19,7 +19,7 @@
  */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import type { GoalBlockReason, GoalRef, GoalView } from '@deepseek-ai/dsh-goal'
 import type { ContentBlock, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
@@ -96,6 +96,26 @@ export function textOf(message: UserMessage): string {
   return message.content
     .map((block: ContentBlock) => (block.type === 'text' ? block.text : ''))
     .join('')
+}
+
+/**
+ * A volatile config reference plus a test-only `set`, used to simulate the
+ * Loader committing a settings change into the running reference.
+ */
+export type MutableVolatile<T> = Volatile<T> & { set(next: T): void }
+
+/**
+ * Build a mutable volatile config reference, shaped like the one a validated
+ * volatile schema hands to `apply`.
+ * @param value - initial value.
+ * @returns the reference plus a test-only `set`.
+ */
+export function volatileOf<T>(value: T): MutableVolatile<T> {
+  let current = value
+  return {
+    get: (): VolatileSnapshot<T> => current as VolatileSnapshot<T>,
+    set: (next: T): void => { current = next },
+  }
 }
 
 /**

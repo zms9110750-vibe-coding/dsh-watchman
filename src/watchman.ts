@@ -65,7 +65,7 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
   const overrides = new Map<SessionId, number>()
 
   const intervalMs = (parentId: SessionId): number =>
-    intervalMinutesFor(overrides, parentId, config.intervalMinutes) * 60_000
+    intervalMinutesFor(overrides, parentId, config.intervalMinutes.get()) * 60_000
 
   const agentOf = (sessionId: SessionId): Agent | undefined => ctx.agents.get(sessionId)
 
@@ -95,7 +95,7 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
       deliverNotice(warn, agentOf(parentId), {
         kind: 'watchman',
         summary: `首个子 ai 已运行 ${elapsed} 分钟`,
-        text: renderTemplate(config.message, { elapsed, running, failed }),
+        text: renderTemplate(config.message.get(), { elapsed, running, failed }),
       })
     } catch (error) {
       warn(`watchman: reminder failed: ${String(error)}`)
@@ -149,7 +149,7 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
     deliverNotice(warn, agentOf(info.parentSessionId), {
       kind: 'watchman',
       summary: `子 ai 失败，首个子 ai 已运行 ${elapsed} 分钟`,
-      text: renderTemplate(config.message, { elapsed, running: 0, failed }),
+      text: renderTemplate(config.message.get(), { elapsed, running: 0, failed }),
     })
   }
 

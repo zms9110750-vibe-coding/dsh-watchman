@@ -12,22 +12,37 @@ import {
   createContext,
   createGoal,
   textOf,
+  volatileOf,
   type FakeContext,
+  type MutableVolatile,
   type StubAgent,
 } from './context-stub.js'
 
-const CONFIG = { threshold: 3, message: DEFAULT_SPIN_BLOCK_MESSAGE }
+/** Config for one applied entry, with mutable volatile fields. */
+function spinConfig(threshold = 3): {
+  threshold: MutableVolatile<number>
+  message: MutableVolatile<string>
+} {
+  return {
+    threshold: volatileOf(threshold),
+    message: volatileOf(DEFAULT_SPIN_BLOCK_MESSAGE),
+  }
+}
+
+type StubConfig = ReturnType<typeof spinConfig>
 
 function setup(options: { goal?: GoalView | undefined; threshold?: number } = {}): {
   ctx: FakeContext
   agent: StubAgent
+  config: StubConfig
 } {
   const { ctx, asCtx } = createContext()
   const agent = createAgent('session-1')
   ctx.agentIndex.set('session-1', agent)
   ctx.goal = 'goal' in options ? options.goal : createGoal()
-  apply(asCtx, { threshold: options.threshold ?? CONFIG.threshold, message: CONFIG.message })
-  return { ctx, agent }
+  const config = spinConfig(options.threshold ?? 3)
+  apply(asCtx, config)
+  return { ctx, agent, config }
 }
 
 function message(kind: 'goal' | 'watchman'): UserMessage {
@@ -144,6 +159,21 @@ describe('spin-block entry wiring', () => {
 
     assert.equal(ctx.blocks.length, 0)
     assert.equal(agent.deliveries.length, 0)
+  })
+
+  it('reads the threshold at settlement time, not from an apply-time snapshot', () => {
+    const { ctx, agent, config } = setup({ threshold: 5 })
+    silentGoalTurn(ctx, agent)
+    silentGoalTurn(ctx, agent)
+    assert.equal(ctx.blocks.length, 0, 'two spins are below the applied threshold')
+
+    // A volatile-only settings change commits into the running reference.
+    config.threshold.set(3)
+    silentGoalTurn(ctx, agent)
+
+    assert.equal(ctx.blocks.length, 1)
+    assert.equal(ctx.blocks[0]!.reason.message, '连续 3 轮目标轮次没有发起任何工具调用')
+    assert.match(textOf(agent.deliveries[0]!), /连续 3 轮/)
   })
 
   it('does nothing when the agent has no goal', () => {

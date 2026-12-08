@@ -29,7 +29,8 @@
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
-    "icon.svg"
+    "icon.svg",
+    "README.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -10,13 +10,27 @@ import {
   createAgent,
   createContext,
   textOf,
+  volatileOf,
   withClock,
   type FakeContext,
+  type MutableVolatile,
   type StubAgent,
 } from './context-stub.js'
 
-const CONFIG = { intervalMinutes: 5, message: DEFAULT_WATCHMAN_MESSAGE }
 const MINUTE = 60_000
+
+/** Config for one applied entry, with mutable volatile fields. */
+function watchmanConfig(intervalMinutes = 5): {
+  intervalMinutes: MutableVolatile<number>
+  message: MutableVolatile<string>
+} {
+  return {
+    intervalMinutes: volatileOf(intervalMinutes),
+    message: volatileOf(DEFAULT_WATCHMAN_MESSAGE),
+  }
+}
+
+type StubConfig = ReturnType<typeof watchmanConfig>
 
 function startInfo(parentSessionId: string, id: string): SubagentRunInfo {
   return {
@@ -36,12 +50,17 @@ function endInfo(parentSessionId: string, id: string, stopReason: string): Subag
 }
 
 /** Fake context with the entry applied and one parent agent registered. */
-function setup(parentSessionId = 'parent-1'): { ctx: FakeContext; agent: StubAgent } {
+function setup(parentSessionId = 'parent-1'): {
+  ctx: FakeContext
+  agent: StubAgent
+  config: StubConfig
+} {
   const { ctx, asCtx } = createContext()
   const agent = createAgent(parentSessionId)
   ctx.agentIndex.set(parentSessionId, agent)
-  apply(asCtx, CONFIG)
-  return { ctx, agent }
+  const config = watchmanConfig()
+  apply(asCtx, config)
+  return { ctx, agent, config }
 }
 
 describe('watchman entry wiring', () => {
@@ -237,6 +256,53 @@ describe('watchman interval override', () => {
     ctx.currentInitiator = undefined
 
     await assert.rejects(tool.execute({ minutes: 2 }, {} as never), /无法确定调用者会话/)
+  })
+})
+
+describe('watchman live configuration', () => {
+  it('applies a volatile commit to the next arm without remounting the plugin', () => {
+    const { ctx, agent, config } = setup()
+    let now = 1_000_000
+
+    withClock(() => now, () => {
+      ctx.emit('subagent/start', startInfo('parent-1', 'child-1'))
+    })
+    const armed = ctx.liveIntervals()[0]!
+    assert.equal(armed.delay, 5 * MINUTE)
+    const listenersBefore = ctx.listeners.get('subagent/start')!.length
+
+    // The Loader commits a volatile-only change into the running reference:
+    // no remount, no re-apply, the same plugin instance keeps its timer.
+    config.intervalMinutes.set(3)
+
+    // The round already armed keeps the old delay.
+    assert.equal(armed.disposed, false)
+    assert.equal(armed.delay, 5 * MINUTE)
+
+    now += 5 * MINUTE
+    withClock(() => now, () => { ctx.fireAt(0) })
+
+    const live = ctx.liveIntervals()
+    assert.equal(live.length, 1)
+    assert.equal(live[0]!.delay, 3 * MINUTE)
+    assert.notEqual(live[0], armed, 'the arm must be a fresh interval, not the old one')
+    // A remount would have registered a second listener; none happened.
+    assert.equal(ctx.listeners.get('subagent/start')!.length, listenersBefore)
+    assert.equal(agent.deliveries.length, 1)
+  })
+
+  it('renders the message from the live reference', () => {
+    const { ctx, agent, config } = setup()
+    let now = 1_000_000
+    config.message.set('【更夫】自定义：已跑 {{elapsed}} 分钟，{{running}} 个在跑。')
+
+    withClock(() => now, () => {
+      ctx.emit('subagent/start', startInfo('parent-1', 'child-1'))
+      now += 4 * MINUTE
+      ctx.fireAt(0)
+    })
+
+    assert.equal(textOf(agent.deliveries[0]!), '【更夫】自定义：已跑 4 分钟，1 个在跑。')
   })
 })
 

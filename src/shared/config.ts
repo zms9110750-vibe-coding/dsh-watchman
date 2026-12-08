@@ -8,6 +8,7 @@
  * @module @local/dsh-watchman/shared/config
  */
 
+import type { Volatile } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 
 /** Default watchman notice text (更夫话术 v0.1-1+0.1-1, placeholders added). */
@@ -34,39 +35,49 @@ export const DEFAULT_SPIN_BLOCK_MESSAGE = `【更夫】这个目标已经停止�
 /** Resolved configuration of the `watchman` entry. */
 export interface WatchmanConfig {
   /** Repeating interval in minutes; an integer of at least 1. */
-  intervalMinutes: number
+  intervalMinutes: Volatile<number>
   /** Non-empty notice body; supports `{{elapsed}}`, `{{running}}` and `{{failed}}`. */
-  message: string
+  message: Volatile<string>
 }
 
 /** Resolved configuration of the `spin-block` entry. */
 export interface SpinBlockConfig {
   /** Consecutive no-tool goal rounds that block the goal; `0` disables the entry. */
-  threshold: number
+  threshold: Volatile<number>
   /** Non-empty notice body; supports `{{threshold}}`. */
-  message: string
+  message: Volatile<string>
 }
 
-/** Loader-validated schema of the `watchman` entry. */
+/**
+ * Loader-validated schema of the `watchman` entry.
+ *
+ * Every configuration field is volatile, so a settings edit commits the new
+ * value into the running references instead of remounting the plugin; `apply`
+ * must read them with `.get()` at use time to observe a change.
+ */
 export const watchmanConfigSchema = Schema.object({
   intervalMinutes: Schema.natural()
     .min(1)
     .default(5)
-    .description('重复提醒的间隔分钟数，最小 1。'),
+    .description('重复提醒的间隔分钟数，最小 1。')
+    .volatile(),
   message: Schema.string()
     .min(1)
     .default(DEFAULT_WATCHMAN_MESSAGE)
-    .description('提醒正文，必须非空。支持 {{elapsed}}、{{running}}、{{failed}} 占位符。'),
+    .description('提醒正文，必须非空。支持 {{elapsed}}、{{running}}、{{failed}} 占位符。')
+    .volatile(),
 })
 
-/** Loader-validated schema of the `spin-block` entry. */
+/** Loader-validated schema of the `spin-block` entry; see the watchman note on volatile fields. */
 export const spinBlockConfigSchema = Schema.object({
   threshold: Schema.natural()
     .min(0)
     .default(6)
-    .description('连续多少轮目标轮次没有发起工具调用就阻塞目标；0 表示关闭。'),
+    .description('连续多少轮目标轮次没有发起工具调用就阻塞目标；0 表示关闭。')
+    .volatile(),
   message: Schema.string()
     .min(1)
     .default(DEFAULT_SPIN_BLOCK_MESSAGE)
-    .description('阻塞通知正文，必须非空。支持 {{threshold}} 占位符。'),
+    .description('阻塞通知正文，必须非空。支持 {{threshold}} 占位符。')
+    .volatile(),
 })

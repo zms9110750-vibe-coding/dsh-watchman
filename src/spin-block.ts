@@ -60,9 +60,10 @@ export function apply(ctx: Context, config: SpinBlockConfig): void {
   /**
    * Attempt the single block allowed by this streak, then tell the model why
    * automatic continuation stopped. A goal that is already paused, blocked or
-   * complete is left alone.
+   * complete is left alone. The threshold is the value settled this turn, so
+   * the reason and the notice always quote the same round count.
    */
-  const blockGoal = (agent: Agent): void => {
+  const blockGoal = (agent: Agent, threshold: number): void => {
     const view: GoalView | undefined = ctx.goals.get(agent)
     if (view === undefined || view.phase !== 'active') return
 
@@ -72,7 +73,7 @@ export function apply(ctx: Context, config: SpinBlockConfig): void {
         { id: view.id, revision: view.revision },
         {
           code: 'no-progress',
-          message: `连续 ${config.threshold} 轮目标轮次没有发起任何工具调用`,
+          message: `连续 ${threshold} 轮目标轮次没有发起任何工具调用`,
         },
       )
     } catch (error) {
@@ -83,7 +84,7 @@ export function apply(ctx: Context, config: SpinBlockConfig): void {
     deliverNotice(warn, agent, {
       kind: 'spin-block',
       summary: '目标因连续空转被阻塞',
-      text: renderTemplate(config.message, { threshold: config.threshold }),
+      text: renderTemplate(config.message.get(), { threshold }),
     })
   }
 
@@ -126,9 +127,10 @@ export function apply(ctx: Context, config: SpinBlockConfig): void {
       return
     }
     try {
-      const shouldBlock = settleTurn(state, config.threshold)
+      const threshold = config.threshold.get()
+      const shouldBlock = settleTurn(state, threshold)
       resetTurn(state)
-      if (shouldBlock) blockGoal(payload.agent)
+      if (shouldBlock) blockGoal(payload.agent, threshold)
     } catch (error) {
       warn(`spin-block: settlement failed: ${String(error)}`)
     }
