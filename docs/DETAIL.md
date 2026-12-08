@@ -95,6 +95,8 @@
 
 ## 安装与配置
 
+本包的 `lib/` 不随仓库提交。从源码目录安装前，先在该目录执行 `npm install && npm run build`；`prepare` 脚本会在 `pnpm install` 时自动触发一次编译。
+
 ```yaml
 - insert:
     - id: watchman
