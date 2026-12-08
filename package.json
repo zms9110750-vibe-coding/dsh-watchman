@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-watchman",
-  "version": "0.1.0",
+  "version": "0.1.0-dev.0",
   "private": true,
   "description": "Watchman: subagent watch reminders and no-progress blocking for the DeepSeek Harness",
   "type": "module",
