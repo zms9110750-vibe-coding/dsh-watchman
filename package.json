@@ -1,0 +1,58 @@
+{
+  "name": "@local/dsh-watchman",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Watchman: subagent watch reminders and no-progress blocking for the DeepSeek Harness",
+  "type": "module",
+  "main": "lib/watchman.js",
+  "types": "lib/watchman.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/watchman.d.ts",
+      "default": "./lib/watchman.js"
+    },
+    "./watchman": {
+      "types": "./lib/watchman.d.ts",
+      "default": "./lib/watchman.js"
+    },
+    "./spin-block": {
+      "types": "./lib/spin-block.d.ts",
+      "default": "./lib/spin-block.js"
+    },
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "lib/**/*.js",
+    "lib/**/*.d.ts",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test \"lib-test/test/*.test.js\""
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/cordis-plugin-timer": "^1.2.0",
+    "@deepseek-ai/dsh-agent": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-goal": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-llm": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-scope": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-session": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-subagent": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.2",
+    "@deepseek-ai/schemastery": "3.19.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  }
+}

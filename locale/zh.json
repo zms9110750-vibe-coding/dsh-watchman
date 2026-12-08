@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "更夫",
+    "description": "子 ai 长时间运行时提醒主会话；目标连续多轮空转时把它阻塞。",
+    "detail": "docs/DETAIL.md"
+  }
+}

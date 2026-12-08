@@ -1,0 +1,34 @@
+# Watchman bundle patch: two independent entries, one per capability.
+#
+# Both rows carry the documented defaults so an installed profile behaves like
+# the design without extra configuration. A row override replaces the complete
+# `config` object, so a user changing one field still gets the other from here.
+- insert:
+    - id: watchman
+      name: '@local/dsh-watchman/watchman'
+      config:
+        intervalMinutes: 5
+        message: |-
+          【更夫】自启用子 ai 以来已经运行了 {{elapsed}} 分钟。
+          当前 {{running}} 个 ai 仍在执行。
+          已失败 {{failed}} 个。
+
+          例行提醒：执行越久而不回报，越有可能偏离。
+          不应该长时间独立工作的子 ai，请让他们汇报状态。
+          防止过度执行、偏离方向、僭越工作。
+
+    - id: spin-block
+      name: '@local/dsh-watchman/spin-block'
+      config:
+        threshold: 6
+        message: |-
+          【更夫】这个目标已经停止自动推进。
+
+          连续 {{threshold}} 轮目标轮次里，你没有发起任何一次工具调用。
+
+          可能的原因：
+          - 授权被拒：你没有权限做这件事；
+          - 工具被拦截：调用被某个插件挡下，几次之后就放弃了；
+          - 上下文过长：你已经无法正确判断该调用什么。
+
+          它不会自己恢复。等用户处理：放开权限、压缩上下文，或者调整目标后手动恢复。

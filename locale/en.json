@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Watchman",
+    "description": "Reminds the parent session when subagents keep running, and blocks a goal that advances repeatedly without any tool call.",
+    "detail": "docs/DETAIL.md"
+  }
+}
