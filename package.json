@@ -4,12 +4,12 @@
   "private": true,
   "description": "Watchman: subagent watch reminders and no-progress blocking for the DeepSeek Harness",
   "type": "module",
-  "main": "lib/watchman.js",
-  "types": "lib/watchman.d.ts",
+  "main": "./lib/anchor.js",
+  "types": "./lib/anchor.d.ts",
   "exports": {
     ".": {
-      "types": "./lib/watchman.d.ts",
-      "default": "./lib/watchman.js"
+      "types": "./lib/anchor.d.ts",
+      "default": "./lib/anchor.js"
     },
     "./watchman": {
       "types": "./lib/watchman.d.ts",
@@ -60,7 +60,7 @@
     "@deepseek-ai/cordis-plugin-timer": "1.2.0",
     "@deepseek-ai/dsh-agent": "0.2.2-rc.2",
     "@deepseek-ai/dsh-client-locale": "0.2.2-rc.2",
-    "@deepseek-ai/dsh-client-store": "^0.2.2-rc.2",
+    "@deepseek-ai/dsh-client-store": "0.2.2-rc.2",
     "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.2",
     "@deepseek-ai/dsh-client-ui-settings": "0.2.2-rc.2",
     "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.2",

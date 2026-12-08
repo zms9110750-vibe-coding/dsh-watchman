@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { describe, it } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+/** Package root, resolved from the compiled test location (`lib-test/test`). */
+const ROOT = fileURLToPath(new URL('../../', import.meta.url))
+const pkg = JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8')) as {
+  main?: string
+  types?: string
+  exports: Record<string, { types?: string; default?: string } | string>
+  files: string[]
+  dsh: { bundle: { patch: string }; client: { platform: string; inject: string[] } }
+}
+const patch = readFileSync(`${ROOT}cordis.patch.yml`, 'utf8')
+
+describe('packaging contract', () => {
+  it('points the package root at the inert anchor plugin', () => {
+    assert.equal(pkg.main, './lib/anchor.js')
+    assert.equal(pkg.types, './lib/anchor.d.ts')
+    assert.deepEqual(pkg.exports['.'], {
+      types: './lib/anchor.d.ts',
+      default: './lib/anchor.js',
+    })
+  })
+
+  it('keeps the two functional subpath entries intact', () => {
+    assert.deepEqual(pkg.exports['./watchman'], {
+      types: './lib/watchman.d.ts',
+      default: './lib/watchman.js',
+    })
+    assert.deepEqual(pkg.exports['./spin-block'], {
+      types: './lib/spin-block.d.ts',
+      default: './lib/spin-block.js',
+    })
+  })
+
+  it('declares exactly one package-root anchor row for the client half', () => {
+    const anchors = patch.match(/id: watchman-client/g) ?? []
+    assert.equal(anchors.length, 1)
+    assert.match(patch, /name: '@local\/dsh-watchman'\s*$/m)
+    // The two functional rows keep their subpath names.
+    assert.match(patch, /id: watchman\n\s+name: '@local\/dsh-watchman\/watchman'/)
+    assert.match(patch, /id: spin-block\n\s+name: '@local\/dsh-watchman\/spin-block'/)
+  })
+
+  it('advertises the browser half', () => {
+    assert.equal(pkg.dsh.client.platform, 'web')
+    assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'))
+    assert.ok(pkg.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
+  })
+
+  it('ships the built client bundle', () => {
+    assert.ok(pkg.files.includes('lib/client.js'))
+  })
+})
