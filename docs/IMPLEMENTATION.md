@@ -31,6 +31,7 @@
 | 11 | 静态校验 | 临时脚本（`yaml` 包以 `--no-save` 装的，不进清单）：解析 `cordis.patch.yml`、比对默认值与 TS 常量、解析两个 locale、检查 `exports`/`files` 指向的文件是否都存在、检查 SVG 自包含 | 全部通过（详见第 6 节） |
 | 12 | 清理 | 删除临时脚本；`lib/`、`lib-test/`、`node_modules/` 均不进版本库 | — |
 | 13 | 负责人复核后修正两处 | ①`agent/error` 改为打 `errored` 标记，`idle` 结算对出错回合**不计数、不清零**；②`set_watchman_interval` 改为**按会话**覆盖（`Map<SessionId, number>`，工具写调用者会话，`arm`/`tick` 取 `override ?? config`，会话销毁时清） | 补测后 `tsc` 通过、**42 tests / 42 pass**；追加 commit `修正空转回合的出错处理与间隔覆盖作用域`，未 amend |
+| 14 | 补入口级测试 | 新增 `test/context-stub.ts`（假 Context：事件、计时器、可选子上下文、logger、agents/goals）+ `test/watchman.test.ts`（16 条）+ `test/spin-block.test.ts`（13 条），用真实事件流驱动两个 `apply()`；时间用 `withClock()` 单点替换 `Date.now` | `tsc` 通过、**71 tests / 71 pass**；追加 commit `补充 watchman 与 spin-block 的入口级测试` |
 
 ---
 
@@ -156,7 +157,7 @@ test/*.test.ts        node:test
 | 21 | 失败判定表把空字符串也判为失败 | "未知按失败"，空串就是未知 | 低 |
 | 22 | 续期顺序：先 `stop()` 当前 interval，再 tick，再重新 arm | 保证"一轮只响一次"且新间隔下一轮生效 | 低 |
 | 23 | 不监听 `subagent/provider-*`，不查会话目录、不轮询 | 设计的"只信事件" | 低 |
-| 24 | 测试只覆盖纯函数（渲染、判定、结算、schema、消息构造与投递容错），不启动 Host | 不引入重依赖；集成行为靠人工在隔离 profile 验证 | **中：入口的接线（事件注册、计时器、block 调用）没有自动化测试** |
+| 24 | 测试分成两层：纯函数层（渲染、判定、结算、schema、消息构造与投递容错）+ 入口层（假 Context 驱动真实事件流） | 不引入重依赖；入口层用假 ctx 而不是启动 Host，能跑得快、不污染环境 | 入口层证明的是"接线与状态机"，不是"真实 Host 里的挂载/部署行为"（见第 8 节） |
 | 25 | locale 文案（title/description）是我写的，不是文档给的 | 文档只要求字段 | 低（措辞可改） |
 
 ---
@@ -176,7 +177,7 @@ test/*.test.ts        node:test
 
 ## 8. 未验证 / 有疑问
 
-1. **入口接线没有自动化测试**：`ctx.on('subagent/start'|'subagent/end')`、`ctx.interval` re-arm、`ctx.goals.block` 调用、`agent/status` 结算都只在类型层面被检查过。真实行为需要装到隔离 profile 里跑一次（负责人说另行验证）。
+1. **入口接线现在有测试，但不是真 Host**：`test/watchman.test.ts` 与 `test/spin-block.test.ts` 用假 Context 驱动真实监听器，覆盖事件注册、计时器 arm/re-arm/dispose、`followup` 的消息形状、`goals.block` 的参数、连击归零与出错跳过。**覆盖不到**的仍然有三块：①`ctx.inject(['tools'], …)` 在真实 Cordis 里是"服务可用后回调"，假桩是同步调用，所以"没装 tools 时插件仍挂载"这种行为没有被证明；②真实 `agent/status` 是否每个回合只发一次 `idle`；③`ctx.interval` 在真实 Host 里的 disposer 时序。这三块要等隔离 profile 的实装验证。
 2. **运行时模块解析**：`lib/*.js` 里有 3 个**值导入**——`@deepseek-ai/dsh-llm`（`createUserMessage`）、`@deepseek-ai/schemastery`（Config）、以及注册工具时用到的类型（已擦除，不算）。本包的 devDependencies 里装着同样的包，所以**link 安装**时能解析；但如果是打包安装、或 Host 的解析顺序与本仓库的 `node_modules` 不同，可能会加载到**第二份** dsh-llm。这些函数是纯函数，理论上无害，但**没有实测**。
 3. **`ctx.interval` 在被 dispose 后是否可能还触发一次**：我在 tick 里先 `stop()` 再执行，若 disposer 语义是"清除已排队的回调"，这是安全的；若已经进入回调则本来就在执行。未在真实 Host 里观察过。
 4. **工具 schema 的 `minimum`**：受支持子集里没有 `minimum`，所以参数约束只写在描述里、由 `execute` 抛错兜底。模型看到的是"工具执行失败"而不是参数错误，与文档"越界报错"一致，但体验不如 schema 校验。
@@ -202,8 +203,20 @@ lib/shared/{config,message,state,template}.{js,d.ts}
 
 $ npm test
 tsc -p tsconfig.test.json && node --test "lib-test/test/*.test.js"
-ℹ tests 42   ℹ pass 42   ℹ fail 0
+ℹ tests 71   ℹ pass 71   ℹ fail 0
 ```
+
+测试分布：
+
+| 文件 | 条数 | 覆盖 |
+|---|---|---|
+| `test/state.test.ts` | 21 | 失败判定表、桶统计、连击结算（含出错回合）、按会话取间隔 |
+| `test/template.test.ts` | 9 | 占位符替换、失败行整行省略、两份默认话术 |
+| `test/config.test.ts` | 7 | 两个 schema 的默认值与边界拒绝 |
+| `test/message.test.ts` | 5 | 消息 source/正文形状、投递容错 |
+| `test/watchman.test.ts` | 16 | 入口接线：单个/重复 start、按父会话分桶、提醒渲染、部分结束、全部结束、失败补发、followup 抛错、无 start 的 end、工具覆盖（下次 arm 生效/跨会话隔离/越界拒绝/无调用者拒绝）、父 agent 不在、会话销毁清覆盖 |
+| `test/spin-block.test.ts` | 13 | 入口接线：waterfall 放行、三次空转阻塞一次、不重复阻塞、有工具归零、更夫回合不动、出错回合跳过、阈值 0、无目标、目标非 active、`currentInitiator` 兜底、不可归因调用被忽略、block 失败只警告、会话销毁清状态 |
+| `test/context-stub.ts` | — | 假 Context（不是测试，不被 `*.test.js` 收集） |
 
 静态校验（临时脚本，未进仓库）：
 
@@ -221,4 +234,5 @@ ok  : icon.svg present, 614 bytes, self-contained geometry
 - 不创建官方 schedule 任务。
 - 不追加自定义 session 事件。
 - 不修改官方包，不修改 `meetings/`。
+
 
