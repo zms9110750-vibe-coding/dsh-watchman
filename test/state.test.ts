@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 
 import {
   createSpinState,
+  intervalMinutesFor,
   isFailedStopReason,
   resetTurn,
   settleTurn,
@@ -51,10 +52,11 @@ describe('tally', () => {
 })
 
 /** Mark the turn flags of one simulated turn. */
-function turn(state: SpinState, sawGoal: boolean, sawWatchman: boolean, usedTool: boolean): void {
+function turn(state: SpinState, sawGoal: boolean, sawWatchman: boolean, usedTool: boolean, errored = false): void {
   state.turn.sawGoal = sawGoal
   state.turn.sawWatchman = sawWatchman
   state.turn.usedTool = usedTool
+  state.turn.errored = errored
 }
 
 describe('settleTurn', () => {
@@ -126,15 +128,69 @@ describe('settleTurn', () => {
     assert.equal(settleTurn(state, 1), false)
     assert.equal(state.consecutive, 0)
   })
+
+  it('leaves the streak untouched on an errored turn', () => {
+    const state = createSpinState()
+    turn(state, true, false, false)
+    settleTurn(state, 6)
+    settleTurn(state, 6)
+    assert.equal(state.consecutive, 2)
+
+    // Third turn errored: neither progress nor spin.
+    turn(state, true, false, false, true)
+    assert.equal(settleTurn(state, 6), false)
+    assert.equal(state.consecutive, 2)
+
+    // The fourth turn continues the same streak.
+    turn(state, true, false, false)
+    assert.equal(settleTurn(state, 6), false)
+    assert.equal(state.consecutive, 3)
+  })
+
+  it('still blocks on schedule when an errored turn interrupts the streak', () => {
+    const state = createSpinState()
+    for (let round = 0; round < 2; round += 1) {
+      turn(state, true, false, false)
+      settleTurn(state, 4)
+    }
+    turn(state, true, false, false, true)
+    settleTurn(state, 4)
+    assert.equal(state.consecutive, 2)
+
+    turn(state, true, false, false)
+    assert.equal(settleTurn(state, 4), false)
+    turn(state, true, false, false)
+    assert.equal(settleTurn(state, 4), true)
+    assert.equal(state.consecutive, 0)
+  })
 })
 
 describe('resetTurn', () => {
   it('clears every turn flag but keeps the streak', () => {
     const state = createSpinState()
     state.consecutive = 4
-    turn(state, true, true, true)
+    turn(state, true, true, true, true)
     resetTurn(state)
-    assert.deepEqual(state.turn, { sawGoal: false, sawWatchman: false, usedTool: false })
+    assert.deepEqual(state.turn, { sawGoal: false, sawWatchman: false, usedTool: false, errored: false })
     assert.equal(state.consecutive, 4)
+  })
+})
+
+describe('intervalMinutesFor', () => {
+  it('prefers the session override over the configured value', () => {
+    const overrides = new Map([['session-a', 2]])
+    assert.equal(intervalMinutesFor(overrides, 'session-a', 5), 2)
+  })
+
+  it('falls back to the configured value for a session without an override', () => {
+    const overrides = new Map([['session-a', 2]])
+    assert.equal(intervalMinutesFor(overrides, 'session-b', 5), 5)
+  })
+
+  it('keeps sessions independent', () => {
+    const overrides = new Map([['session-a', 2], ['session-b', 30]])
+    assert.equal(intervalMinutesFor(overrides, 'session-a', 5), 2)
+    assert.equal(intervalMinutesFor(overrides, 'session-b', 5), 30)
+    assert.equal(intervalMinutesFor(overrides, 'session-c', 5), 5)
   })
 })

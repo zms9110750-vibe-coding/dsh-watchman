@@ -72,6 +72,8 @@ export interface TurnFlags {
   sawWatchman: boolean
   /** At least one tool call was dispatched during this turn. */
   usedTool: boolean
+  /** The turn errored, so it is neither progress nor the absence of it. */
+  errored: boolean
 }
 
 /** Per-agent no-progress counter. */
@@ -84,22 +86,26 @@ export interface SpinState {
 
 /** A fresh per-agent record. */
 export function createSpinState(): SpinState {
-  return { consecutive: 0, turn: { sawGoal: false, sawWatchman: false, usedTool: false } }
+  return { consecutive: 0, turn: { sawGoal: false, sawWatchman: false, usedTool: false, errored: false } }
 }
 
 /**
  * Settle one finished turn against the threshold.
  *
- * A goal turn without a dispatched tool call extends the streak; a goal turn
- * with one clears it; a turn that is neither goal-driven nor a watchman notice
- * clears it, while a watchman turn leaves it untouched. Reaching the threshold
- * consumes the streak before the caller tries to block, so a refused block is
- * never retried for the same streak.
+ * An errored turn is invalid evidence: it neither adds to nor clears the streak,
+ * because the error may hide either a tool call or a spin. A goal turn without a
+ * dispatched tool call extends the streak; a goal turn with one clears it; a turn
+ * that is neither goal-driven nor a watchman notice clears it, while a watchman
+ * turn leaves it untouched. Reaching the threshold consumes the streak before
+ * the caller tries to block, so a refused block is never retried for the same
+ * streak.
  * @param state - per-agent counter, mutated in place.
  * @param threshold - configured threshold; `0` disables counting.
  * @returns whether the caller should attempt one block.
  */
 export function settleTurn(state: SpinState, threshold: number): boolean {
+  if (state.turn.errored) return false
+
   if (threshold <= 0) {
     state.consecutive = 0
     return false
@@ -118,9 +124,25 @@ export function settleTurn(state: SpinState, threshold: number): boolean {
   return false
 }
 
-/** Clear the turn flags after a turn settled or errored. */
+/** Clear the turn flags after a turn settled or a new turn started. */
 export function resetTurn(state: SpinState): void {
   state.turn.sawGoal = false
   state.turn.sawWatchman = false
   state.turn.usedTool = false
+  state.turn.errored = false
+}
+
+/**
+ * Pick the interval in force for one parent session.
+ * @param overrides - per-session runtime overrides.
+ * @param sessionId - session the reminder batch belongs to.
+ * @param fallback - configured interval.
+ * @returns the session's override when present, otherwise the configured value.
+ */
+export function intervalMinutesFor<K>(
+  overrides: ReadonlyMap<K, number>,
+  sessionId: K,
+  fallback: number,
+): number {
+  return overrides.get(sessionId) ?? fallback
 }

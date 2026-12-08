@@ -23,6 +23,7 @@ import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { watchmanConfigSchema, type WatchmanConfig } from './shared/config.js'
 import { deliverNotice, type Warn } from './shared/message.js'
 import {
+  intervalMinutesFor,
   isFailedStopReason,
   tally,
   type WatchBucket,
@@ -57,10 +58,14 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
   /** Live batches keyed by the parent session they belong to. */
   const batches = new Map<SessionId, Batch>()
 
-  /** Runtime override of `intervalMinutes`; memory only, never persisted. */
-  let intervalMinutes = config.intervalMinutes
+  /**
+   * Runtime interval overrides keyed by the session that asked for them. Memory
+   * only: the next process start falls back to the configured value.
+   */
+  const overrides = new Map<SessionId, number>()
 
-  const intervalMs = (): number => intervalMinutes * 60_000
+  const intervalMs = (parentId: SessionId): number =>
+    intervalMinutesFor(overrides, parentId, config.intervalMinutes) * 60_000
 
   const agentOf = (sessionId: SessionId): Agent | undefined => ctx.agents.get(sessionId)
 
@@ -77,7 +82,7 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
       if (live === undefined) return
       live.stop()
       tick(parentId)
-    }, intervalMs())
+    }, intervalMs(parentId))
   }
 
   /** Render and deliver one periodic reminder, then re-arm. */
@@ -164,10 +169,16 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
     }
   })
 
-  /** Memory-only interval override offered to the model. */
+  // A session's override is session state; dropping it with the agent keeps the
+  // map from outliving the session it describes.
+  ctx.on('agent/disposed', (payload) => {
+    overrides.delete(payload.agent.session.id)
+  })
+
+  /** Session-scoped, memory-only interval override offered to the model. */
   const setIntervalTool: ToolDefinition = {
     name: 'set_watchman_interval',
-    description: '修改更夫提醒的重复间隔。只影响本次运行的内存状态，不写配置、不重排正在跑的计时器。',
+    description: '修改本会话的更夫提醒间隔。只影响本次运行的内存状态，不写配置、不重排正在跑的计时器。',
     parameters: {
       type: 'object',
       properties: {
@@ -187,7 +198,7 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
       },
       render: (_args, value) => {
         const minutes = (value as { intervalMinutes: number }).intervalMinutes
-        return [{ type: 'text', text: `更夫间隔已设为 ${minutes} 分钟（仅内存，下一轮计时起生效）。` }]
+        return [{ type: 'text', text: `更夫间隔已设为 ${minutes} 分钟（仅本会话内存，下一轮计时起生效）。` }]
       },
     },
     execute: async (args) => {
@@ -195,8 +206,12 @@ export function apply(ctx: Context, config: WatchmanConfig): void {
       if (typeof minutes !== 'number' || !Number.isInteger(minutes) || minutes < 1) {
         throw new Error('minutes 必须是大于等于 1 的整数')
       }
-      intervalMinutes = minutes
-      return { intervalMinutes }
+      const caller = ctx.agents.currentInitiator()
+      if (caller === undefined) {
+        throw new Error('无法确定调用者会话，间隔未修改')
+      }
+      overrides.set(caller.session.id, minutes)
+      return { intervalMinutes: minutes }
     },
   }
 

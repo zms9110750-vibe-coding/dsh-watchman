@@ -4,10 +4,11 @@
  *
  * Counting rules (see the design's 空转判定): a goal turn that dispatched
  * nothing extends the streak, a goal turn that dispatched something clears it,
- * a watchman notice turn is ignored, and every other turn clears it. A turn is
- * a whole `idle ⇄ running` interval: `agent/pre-step` fires once per step, so
- * the goal flag accumulates across the turn's steps and is settled once at
- * `agent/status → idle`.
+ * a watchman notice turn is ignored, and every other turn clears it. An errored
+ * turn is neither progress nor its absence, so it leaves the streak unchanged.
+ * A turn is a whole `idle ⇄ running` interval: `agent/pre-step` fires once per
+ * step, so the goal flag accumulates across the turn's steps and is settled once
+ * at `agent/status → idle`.
  *
  * Blocking happens exactly once per streak: reaching the threshold consumes the
  * counter before the block is attempted, so a refused or failed block is not
@@ -116,12 +117,15 @@ export function apply(ctx: Context, config: SpinBlockConfig): void {
     return next()
   })
 
-  // One turn settled: consume the streak when it reached the threshold.
+  // A new turn starts: whatever flags the previous turn left behind are stale.
   ctx.on('agent/status', (payload) => {
-    if (payload.status !== 'idle') return
+    const state = states.get(payload.agent.session.id)
+    if (state === undefined) return
+    if (payload.status === 'running') {
+      resetTurn(state)
+      return
+    }
     try {
-      const state = states.get(payload.agent.session.id)
-      if (state === undefined) return
       const shouldBlock = settleTurn(state, config.threshold)
       resetTurn(state)
       if (shouldBlock) blockGoal(payload.agent)
@@ -130,12 +134,12 @@ export function apply(ctx: Context, config: SpinBlockConfig): void {
     }
   })
 
-  // A failed turn leaves no settlement to read; drop its flags so the next turn
-  // starts clean.
+  // An errored turn is invalid evidence: mark it so the idle settlement neither
+  // counts it as spin nor clears an existing streak.
   ctx.on('agent/error', (payload) => {
     try {
       const state = states.get(payload.agent.session.id)
-      if (state !== undefined) resetTurn(state)
+      if (state !== undefined) state.turn.errored = true
     } catch (error) {
       warn(`spin-block: error bookkeeping failed: ${String(error)}`)
     }

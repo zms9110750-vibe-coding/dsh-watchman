@@ -30,6 +30,7 @@
 | 10 | 测试 | `npm test`（`tsc -p tsconfig.test.json` + `node --test`） | **37 tests / 37 pass / 0 fail** |
 | 11 | 静态校验 | 临时脚本（`yaml` 包以 `--no-save` 装的，不进清单）：解析 `cordis.patch.yml`、比对默认值与 TS 常量、解析两个 locale、检查 `exports`/`files` 指向的文件是否都存在、检查 SVG 自包含 | 全部通过（详见第 6 节） |
 | 12 | 清理 | 删除临时脚本；`lib/`、`lib-test/`、`node_modules/` 均不进版本库 | — |
+| 13 | 负责人复核后修正两处 | ①`agent/error` 改为打 `errored` 标记，`idle` 结算对出错回合**不计数、不清零**；②`set_watchman_interval` 改为**按会话**覆盖（`Map<SessionId, number>`，工具写调用者会话，`arm`/`tick` 取 `override ?? config`，会话销毁时清） | 补测后 `tsc` 通过、**42 tests / 42 pass**；追加 commit `修正空转回合的出错处理与间隔覆盖作用域`，未 amend |
 
 ---
 
@@ -119,6 +120,13 @@ test/*.test.ts        node:test
 
 另外批准的：inject 列表（watchman `['agents','timer','subagents']`、spin-block `['goals','tools']`）、`node:test`、不做 `install_bundle` 验证。
 
+**负责人复核后追加的两条裁决**（第二轮实现里已落地）：
+
+| 决定 | 内容 |
+|---|---|
+| 出错回合 | `agent/error` 给该回合打 `errored: true`；`idle` 结算时该回合**不计数、不清零**，只清回合标记。新增回合开始时（`agent/status → running`）也清一次标记，避免"出错后没等到 idle"把标记带进下一回合 |
+| 间隔覆盖作用域 | **按会话**：`Map<SessionId, number>`；工具用 `ctx.agents.currentInitiator()` 取调用者会话写入；`arm`/`tick` 取 `overrides.get(parentId) ?? config.intervalMinutes`；`agent/disposed` 时清掉该会话的覆盖值 |
+
 ---
 
 ## 6. 我拍脑袋定的（没有文档依据，或依据很弱）
@@ -136,9 +144,9 @@ test/*.test.ts        node:test
 | 9 | `followup` 抛错只 warn | 同上 | 低 |
 | 10 | 空转的 `summary` 用"目标因连续空转被阻塞" | 设计里的示例文案 | 低 |
 | 11 | 阻塞原因的 `message` 用"连续 N 轮目标轮次没有发起任何工具调用"，与注入话术的轮数一致 | 空转话术要求两者口径一致 | 低 |
-| 12 | `agent/error` 只清回合标记，不动连击；随后到的 `idle` 会把连击当"非目标回合"归零 | 负责人只要求"`agent/error` 时也重置"；结算规则本身规定非目标回合归零 | **中：等于"一轮出错就清空连击"**（已写进 DETAIL 第 6 条） |
+| 12 | ~~`agent/error` 只清回合标记、随后 `idle` 归零连击~~ → **已按负责人裁决改掉**：出错回合打 `errored` 标记，结算时不计数、不清零 | 出错既不是进展也不是没进展，是无效证据 | 低（第一版实现确实会"一轮出错清空连击"，已修正） |
 | 13 | `agent/disposed` 删除该会话的连击记录 | 防止 Map 泄漏；重连后的会话应从 0 开始 | 低 |
-| 14 | `set_watchman_interval` 的覆盖是**插件级**（本进程所有父会话），不是"调用者会话级" | 配置本身就是插件级的；工具没有会话参数，设计也说"只影响本会话本进程"——我把它读成"本进程" | 中：若你要"只影响调用者那一批"，需要按会话存覆盖值 |
+| 14 | ~~`set_watchman_interval` 的覆盖是插件级~~ → **已按负责人裁决改掉**：按会话 `Map<SessionId, number>`，工具写调用者会话，取 `override ?? config.intervalMinutes` | 设计写的是"只影响本会话、本进程" | 低（第一版是全局覆盖，已修正） |
 | 15 | 覆盖值不改动已经 arm 的计时器，只影响下一次 arm | 设计明确"不重排" | 低 |
 | 16 | 工具用裸 `ToolDefinition`（手写 JSON Schema）而不是 `defineTool` | `defineTool` 是**运行时值导入**，会让插件在运行时多依赖一份 `@deepseek-ai/dsh-tools`；手写定义只需要类型 | 中：schema 的 `minimum` 不在受支持子集里，所以 `minutes >= 1` 只能在 `execute` 里校验并 `throw`（模型看到的是工具失败，不是参数校验失败） |
 | 17 | 工具注册走 `ctx.inject(['tools'], ...)` 可选子上下文 | PLAN §九 的 inject 列表里没有 `tools`；用可选子上下文可以让"没装工具注册表的 profile"仍然挂载 watchman | 低 |
@@ -162,7 +170,7 @@ test/*.test.ts        node:test
 5. **INJECT 与工具注册的冲突**：PLAN §九 的 inject 列表没有 `tools`，却又要求实现 `set_watchman_interval` 工具（注册需要 `ctx.tools`）。我用 `ctx.inject(['tools'], ...)` 解决，没有改 inject 列表。
 6. **`refusal` 的解释**：设计写"任务在送到模型前被系统拦下"，`SubagentStopReasonMap` 注释写 "The child declined the task."。判定一致（算失败），解释按设计写，差异记进 DETAIL 第 8 条。
 7. **"重启不补挂"是假设**：文档给的理由是"重启时所有消息循环都关闭、子 ai 不可能继续"。会话是落盘可冷唤醒的，这个前提在机制上不必然成立；我按设计实现，但 DETAIL 第 2 条把它写成假设而不是事实。
-8. **`agent/error` 的连带效果**：见拍脑袋 #12——重置回合标记会让紧随其后的 `idle` 把连击清零。这不是负责人明确要求的行为，是规则组合出来的结果，我照规则实现并写进 DETAIL。
+8. **`agent/error` 的语义**：第一版让出错回合清掉连击，负责人裁定这不对（出错是无效回合）。现在出错回合在结算时被跳过：连击原样保留。为了让"出错后没有 `idle`"的情况也不把标记带进下一回合，`agent/status → running` 时会清一次回合标记——这条是修正时**我加的**（负责人只要求 `errored` + 结算跳过）；如果你认为新回合开始不应重置标记，这里需要再改。
 
 ---
 
@@ -194,7 +202,7 @@ lib/shared/{config,message,state,template}.{js,d.ts}
 
 $ npm test
 tsc -p tsconfig.test.json && node --test "lib-test/test/*.test.js"
-ℹ tests 37   ℹ pass 37   ℹ fail 0
+ℹ tests 42   ℹ pass 42   ℹ fail 0
 ```
 
 静态校验（临时脚本，未进仓库）：
@@ -213,3 +221,4 @@ ok  : icon.svg present, 614 bytes, self-contained geometry
 - 不创建官方 schedule 任务。
 - 不追加自定义 session 事件。
 - 不修改官方包，不修改 `meetings/`。
+

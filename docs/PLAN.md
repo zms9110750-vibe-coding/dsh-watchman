@@ -111,6 +111,10 @@ lib/                  # tsc 产物，git 忽略
 | install_bundle | 不做，由负责人另行验证 |
 | 测试 | `node:test` + `tsconfig.test.json` |
 | `refusal` 文档口径 | 按设计写成"任务在送到模型前被系统拦下"；在 DETAIL 注明与 `SubagentStopReasonMap` 注释（"declined the task"）的差异 |
+| `usedTool` 的粒度 | **按回合累计**，在 `idle` 结算后清空；不要按 step 重置（PLAN §五.1 的"重置"指回合开始） |
+| 计时器重排 | `ctx.interval` 每响一次后用**当前**间隔重新 arm；正在跑的这一轮用旧值，下一轮用新值 |
+| `agent/error` 的回合 | 打 `errored` 标记；`idle` 结算时**忽略该回合**（不计数、不清零），只清回合标记 |
+| `set_watchman_interval` 的作用域 | **按会话**：`Map<parentSessionId, minutes>`，工具写入调用者会话的覆盖值；桶取 `override ?? config.intervalMinutes` |
 
 ## 十、不做
 
