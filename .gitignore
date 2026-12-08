@@ -366,3 +366,6 @@ FodyWeavers.xsd
 lib/
 lib-test/
 
+
+# Client bundle intermediate output
+.client-build/

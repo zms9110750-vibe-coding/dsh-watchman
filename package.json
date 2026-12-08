@@ -19,6 +19,7 @@
       "types": "./lib/spin-block.d.ts",
       "default": "./lib/spin-block.js"
     },
+    "./client": "./lib/client.js",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
@@ -26,6 +27,7 @@
   "files": [
     "lib/**/*.js",
     "lib/**/*.d.ts",
+    "lib/client.js",
     "cordis.patch.yml",
     "locale/*.json",
     "docs",
@@ -33,7 +35,10 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "npm run build:host && npm run build:client && npm run check:client",
+    "build:host": "tsc -p tsconfig.json",
+    "build:client": "tsc -p tsconfig.client.json && node scripts/build-client.mjs",
+    "check:client": "node scripts/check-client.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "prepare": "npm run build",
     "test": "tsc -p tsconfig.test.json && node --test \"lib-test/test/*.test.js\""
@@ -41,12 +46,24 @@
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
     }
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/cordis-plugin-timer": "^1.2.0",
+    "@deepseek-ai/cordis-plugin-timer": "1.2.0",
     "@deepseek-ai/dsh-agent": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-client-locale": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-client-store": "^0.2.2-rc.2",
+    "@deepseek-ai/dsh-client-ui-renderer": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-client-ui-settings": "0.2.2-rc.2",
+    "@deepseek-ai/dsh-client-ui-slots": "0.2.2-rc.2",
     "@deepseek-ai/dsh-goal": "0.2.2-rc.2",
     "@deepseek-ai/dsh-llm": "0.2.2-rc.2",
     "@deepseek-ai/dsh-scope": "0.2.2-rc.2",
@@ -55,6 +72,8 @@
     "@deepseek-ai/dsh-tools": "0.2.2-rc.2",
     "@deepseek-ai/schemastery": "3.19.0",
     "@types/node": "^24.0.0",
+    "@types/react": "^18.3.32",
+    "react": "^18.3.1",
     "typescript": "^5.9.3"
   }
 }
