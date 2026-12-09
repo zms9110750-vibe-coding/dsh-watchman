@@ -87,6 +87,15 @@ jobs:
           if [ "${pkg}" != "${BASE}" ]; then
             echo "warning: package.json version ${pkg} != milestone ${BASE}; the draft will carry ${pkg}" >&2
           fi
+          # The draft artifact comes from the pre-stamp pack in dist/draft. Fail
+          # loudly when it is missing instead of letting an unmatched glob reach
+          # gh as a literal path.
+          shopt -s nullglob
+          draft_files=(dist/draft/*.tgz)
+          if [ "${#draft_files[@]}" -eq 0 ]; then
+            echo "no draft tarball found in dist/draft" >&2
+            exit 1
+          fi
           marker='<!-- dsh-watchman:auto -->'
           body="$(mktemp)"
           {
@@ -117,7 +126,7 @@ jobs:
             --jq "[.[] | select(.isDraft and ((.tagName == \"v${BASE}\") or ((.tagName | startswith(\"untagged-\")) and .name == \"${BASE}\")))] | length")"
 
           if [ "${draft_count}" -eq 0 ]; then
-            gh release create "v${BASE}" dist/draft/*.tgz --draft --target "${TARGET}" \
+            gh release create "v${BASE}" "${draft_files[@]}" --draft --target "${TARGET}" \
               --title "${BASE}" --notes-file "${body}"
             draft_id="$(find_draft_id)"
             if [ -z "${draft_id}" ]; then
@@ -150,7 +159,7 @@ jobs:
           else
             echo "draft body is not auto-generated; leaving it unchanged"
           fi
-          for file in dist/draft/*.tgz; do
+          for file in "${draft_files[@]}"; do
             gh api -X POST \
               "repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets?name=$(basename "${file}")" \
               -H "Content-Type: application/octet-stream" --input "${file}" > /dev/null
