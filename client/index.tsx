@@ -52,9 +52,6 @@ interface SpinValues {
 
 /** Copy owned by this plugin: the dictionary key union of namespace `watchman`. */
 type WatchmanKey =
-  | 'tab'
-  | 'title'
-  | 'intro'
   | 'watchmanGroup'
   | 'spinGroup'
   | 'intervalMinutes'
@@ -71,9 +68,6 @@ type WatchmanKey =
   | 'readonlyHint'
 
 const en: Record<WatchmanKey, string> = {
-  tab: 'Watchman',
-  title: 'Watchman',
-  intro: 'Reminds this session when subagents keep running, and blocks a goal that advances without any tool call.',
   watchmanGroup: 'Subagent reminders',
   spinGroup: 'No-progress blocking',
   intervalMinutes: 'Reminder interval (minutes, integer ≥ 1)',
@@ -91,9 +85,6 @@ const en: Record<WatchmanKey, string> = {
 }
 
 const zh: Record<WatchmanKey, string> = {
-  tab: '更夫',
-  title: '更夫',
-  intro: '子 ai 长时间运行时提醒本会话；目标连续空转时把它阻塞。',
   watchmanGroup: '子 ai 提醒',
   spinGroup: '空转阻塞',
   intervalMinutes: '提醒间隔（分钟，整数 ≥ 1）',
@@ -303,8 +294,6 @@ export function WatchmanSettingsTab(props: WatchmanTabProps) {
         color: 'var(--dsw-alias-label-primary)',
       }}
     >
-      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 600 }}>{t('title')}</h2>
-      <p style={{ margin: 0, fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' }}>{t('intro')}</p>
       <EntryGroup
         title={t('watchmanGroup')}
         spec={WATCHMAN_FIELDS}
