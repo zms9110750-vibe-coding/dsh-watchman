@@ -18,3 +18,10 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm run check:client
+      - run: npm version "$(node -p "require('./package.json').version")-ci.${GITHUB_RUN_NUMBER}" --no-git-tag-version
+      - run: npm pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-watchman-ci-${{ github.run_number }}
+          path: '*.tgz'
+          retention-days: 30
