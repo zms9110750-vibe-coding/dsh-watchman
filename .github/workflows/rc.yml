@@ -86,21 +86,41 @@ jobs:
             fi
           } > "${body}"
 
-          if ! gh release view "v${BASE}" > /dev/null 2>&1; then
+          # A draft release does not create its git tag; the tag appears only
+          # when the draft is published. Find the draft through the release
+          # list, then address it by release id so no step depends on that tag.
+          draft_count="$(gh release list --json tagName,isDraft --limit 100 \
+            --jq "[.[] | select(.isDraft and .tagName == \"v${BASE}\")] | length")"
+
+          if [ "${draft_count}" -eq 0 ]; then
             gh release create "v${BASE}" ./*.tgz --draft --target "${TARGET}" \
               --title "${BASE}" --notes-file "${body}"
             echo "created draft release v${BASE}"
             exit 0
           fi
 
-          gh release edit "v${BASE}" --target "${TARGET}"
-          for name in $(gh release view "v${BASE}" --json assets --jq '.assets[].name'); do
-            gh release delete-asset "v${BASE}" "${name}" --yes
+          draft_id="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq ".[] | select(.draft and .tag_name == \"v${BASE}\") | .id" | head -n 1)"
+          if [ -z "${draft_id}" ]; then
+            echo "release list reported a draft for v${BASE}, but no release id was found" >&2
+            exit 1
+          fi
+
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" \
+            -f target_commitish="${TARGET}" > /dev/null
+          for asset_id in $(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets?per_page=100" \
+            --jq '.[].id'); do
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" > /dev/null
           done
-          if gh release view "v${BASE}" --json body --jq '.body' | grep -qF "${marker}"; then
-            gh release edit "v${BASE}" --notes-file "${body}"
+          if gh api "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" --jq '.body' | grep -qF "${marker}"; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" \
+              -F body=@"${body}" > /dev/null
           else
             echo "draft body is not auto-generated; leaving it unchanged"
           fi
-          gh release upload "v${BASE}" ./*.tgz --clobber
+          for file in ./*.tgz; do
+            gh api -X POST \
+              "repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets?name=$(basename "${file}")" \
+              -H "Content-Type: application/octet-stream" --input "${file}" > /dev/null
+          done
           echo "updated draft release v${BASE}"
