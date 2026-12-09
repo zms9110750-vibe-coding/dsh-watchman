@@ -56,12 +56,15 @@ describe('packaging contract', () => {
     assert.ok(pkg.files.includes('lib/client.js'))
   })
 
-  it('registers the configuration section on the bundle page, keyed by package name', () => {
+  it('registers one configuration page per row, keyed by package and row id', () => {
     const client = readFileSync(`${ROOT}client/index.tsx`, 'utf8')
-    assert.match(client, /name: 'plugins\.bundle\.config'/)
-    assert.match(client, /key: BUNDLE_KEY/)
-    assert.match(client, /BUNDLE_KEY = '@local\/dsh-watchman'/)
-    // The Plugins settings tab was the wrong seat: official plugins own it.
+    assert.match(client, /name: 'plugins\.row\.config'/)
+    // Key form: `<package name>#<row id>`, one per profile entry.
+    assert.match(client, /`\$\{BUNDLE_KEY\}#\$\{WATCHMAN_ENTRY\}`/)
+    assert.match(client, /`\$\{BUNDLE_KEY\}#\$\{SPIN_ENTRY\}`/)
+    // The bundle-level seat was the wrong layer: configuration belongs to a row.
+    assert.doesNotMatch(client, /plugins\.bundle\.config/)
+    // Earlier wrong seats must not come back either.
     assert.doesNotMatch(client, /settings\.plugins\.tab/)
   })
 })

@@ -1,13 +1,17 @@
 /**
- * Watchman settings tab (browser half).
+ * Watchman row configuration pages (browser half).
  *
- * The configuration section of this bundle's detail page in the Plugins
- * manager: it edits the four volatile fields of the `watchman` and
- * `spin-block` entries. Values and writes ride the shared configuration forms
- * service (`ctx.configForms`), whose Host mirror is the `settings` service: a
- * write is validated against the entry's Config schema, persisted through the
- * profile's Cordis patch, and committed into the running volatile references
- * without remounting either plugin entry.
+ * Each profile entry gets its own configuration page on the Plugins manager's
+ * bundle page: `plugins.row.config` is keyed by `<package name>#<row id>`, so
+ * the `watchman` row edits the reminder fields and the `spin-block` row edits
+ * the blocking fields. `view: 'page'` renders the form; `view: 'summary'` is
+ * the row's one-line fallback description.
+ *
+ * Values and writes ride the shared configuration forms service
+ * (`ctx.configForms`), whose Host mirror is the `settings` service: a write is
+ * validated against the entry's Config schema, persisted through the profile's
+ * Cordis patch, and committed into the running volatile references without
+ * remounting the entry.
  *
  * This file is the whole client bundle: the module loader hands the factory a
  * `require` that only resolves platform modules, so every helper lives here and
@@ -23,7 +27,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 // Type-only: pulls `ctx.configForms` and the settings slot types.
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-// Type-only: the Plugins page's SlotMap merge (the 'plugins.bundle.config' entry).
+// Type-only: the Plugins page's SlotMap merge (the 'plugins.row.config' entry).
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls `ctx.slots` (the renderer-owned registry) into this program.
@@ -31,29 +35,17 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 
 /** Dictionary namespace owned by this plugin. */
 const NS = 'watchman'
-/** Bundle key of the `plugins.bundle.config` seat (the package name). */
+/** Package name; rows are keyed `<package name>#<row id>`. */
 const BUNDLE_KEY = '@local/dsh-watchman'
-/** Profile entry id behind the reminder side. */
+/** Row id of the reminder entry. */
 const WATCHMAN_ENTRY = 'watchman'
-/** Profile entry id behind the blocking side. */
+/** Row id of the blocking entry. */
 const SPIN_ENTRY = 'spin-block'
-
-/** Editable fields of the watchman entry. */
-interface WatchmanValues {
-  intervalMinutes?: number
-  message?: string
-}
-
-/** Editable fields of the spin-block entry. */
-interface SpinValues {
-  threshold?: number
-  message?: string
-}
 
 /** Copy owned by this plugin: the dictionary key union of namespace `watchman`. */
 type WatchmanKey =
-  | 'watchmanGroup'
-  | 'spinGroup'
+  | 'watchmanSummary'
+  | 'spinSummary'
   | 'intervalMinutes'
   | 'threshold'
   | 'watchmanMessage'
@@ -68,8 +60,8 @@ type WatchmanKey =
   | 'readonlyHint'
 
 const en: Record<WatchmanKey, string> = {
-  watchmanGroup: 'Subagent reminders',
-  spinGroup: 'No-progress blocking',
+  watchmanSummary: 'Reminds this session while subagents keep running.',
+  spinSummary: 'Blocks a goal that advances without any tool call.',
   intervalMinutes: 'Reminder interval (minutes, integer ≥ 1)',
   threshold: 'Rounds without a tool call before blocking (integer ≥ 0, 0 disables)',
   watchmanMessage: 'Reminder text',
@@ -85,8 +77,8 @@ const en: Record<WatchmanKey, string> = {
 }
 
 const zh: Record<WatchmanKey, string> = {
-  watchmanGroup: '子 ai 提醒',
-  spinGroup: '空转阻塞',
+  watchmanSummary: '子 ai 长时间运行时提醒本会话。',
+  spinSummary: '目标连续空转时把它阻塞。',
   intervalMinutes: '提醒间隔（分钟，整数 ≥ 1）',
   threshold: '连续多少轮没有工具调用就阻塞（整数 ≥ 0，0 表示关闭）',
   watchmanMessage: '提醒正文',
@@ -107,22 +99,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   }
 }
 
-/** Business face contributed to the tab component. */
-export interface WatchmanTabInjected {
-  hooks: {
-    watchman: ConfigForm<WatchmanValues>
-    spin: ConfigForm<SpinValues>
-  }
-  saveWatchman(patch: Record<string, number | string>): Promise<boolean>
-  saveSpin(patch: Record<string, number | string>): Promise<boolean>
-}
-
-/** Props the renderer composes for this section. */
-export type WatchmanTabProps =
-  PropsRuntime<'plugins.bundle.config'>
-  & PropsLocale<'watchman'>
-  & InjectFace<WatchmanTabInjected>
-
 /** One editable control description. */
 interface FieldSpec {
   readonly key: 'intervalMinutes' | 'threshold' | 'message'
@@ -141,6 +117,22 @@ const SPIN_FIELDS: readonly FieldSpec[] = [
   { key: 'message', kind: 'text', label: 'spinMessage' },
 ]
 
+/** Business face contributed to one row's page. */
+export interface RowSectionInjected {
+  fields: readonly FieldSpec[]
+  summaryKey: WatchmanKey
+  hooks: {
+    form: ConfigForm<Record<string, unknown>>
+  }
+  save(patch: Record<string, number | string>): Promise<boolean>
+}
+
+/** Props the renderer composes for this row page. */
+export type RowSectionProps =
+  PropsRuntime<'plugins.row.config'>
+  & PropsLocale<'watchman'>
+  & InjectFace<RowSectionInjected>
+
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed' | 'invalid'
 
 /** Seed a draft from the current accepted value. */
@@ -155,7 +147,7 @@ function seedDraft(spec: readonly FieldSpec[], value: unknown): Record<string, s
 }
 
 /** Write every supplied field through the form's ordered write queue. */
-async function writeFields<T extends object>(form: ConfigForm<T>, patch: Record<string, number | string>): Promise<boolean> {
+async function writeFields(form: ConfigForm<Record<string, unknown>>, patch: Record<string, number | string>): Promise<boolean> {
   for (const [field, value] of Object.entries(patch)) {
     if (value === undefined) continue
     const accepted = await form.set(field, value)
@@ -164,15 +156,14 @@ async function writeFields<T extends object>(form: ConfigForm<T>, patch: Record<
   return true
 }
 
-/** One entry's editable group: draft, validation, explicit save, feedback. */
-function EntryGroup<T extends object>(props: {
-  title: string
+/** One row's form: draft, validation, explicit save, feedback. */
+function RowForm(props: {
   spec: readonly FieldSpec[]
-  snapshot: ConfigFormSnapshot<T>
+  snapshot: ConfigFormSnapshot<Record<string, unknown>>
   onSave: (patch: Record<string, number | string>) => Promise<boolean>
   t: TranslateNS<'watchman'>
 }) {
-  const { title, spec, snapshot, onSave, t } = props
+  const { spec, snapshot, onSave, t } = props
   const ids = useId()
   const [draft, setDraft] = useState<Record<string, string>>(() => seedDraft(spec, snapshot.value))
   const [dirty, setDirty] = useState(false)
@@ -230,8 +221,7 @@ function EntryGroup<T extends object>(props: {
               : snapshot.writable ? '' : t('readonlyHint')
 
   return (
-    <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <legend style={{ padding: 0, fontSize: 15, fontWeight: 600 }}>{title}</legend>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       {spec.map((field) => {
         const id = `${ids}-${field.key}`
         return (
@@ -274,42 +264,22 @@ function EntryGroup<T extends object>(props: {
           <span style={{ fontSize: 12, color: 'var(--dsw-alias-label-tertiary)' }} role="status">{feedback}</span>
         )}
       </div>
-    </fieldset>
+    </div>
   )
 }
 
-/** The section rendered on the bundle's detail page. */
-export function WatchmanSettingsTab(props: WatchmanTabProps) {
-  const { t, useWatchman, useSpin, saveWatchman, saveSpin } = props
-  const watchman = useWatchman(value => value)
-  const spin = useSpin(value => value)
+/** One row's page: the form, or the row's one-line description. */
+export function RowSection(props: RowSectionProps) {
+  const { view, t, useForm, fields, summaryKey, save } = props
+  const snapshot = useForm(value => value)
 
-  return (
-    <section
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 16,
-        maxWidth: 640,
-        color: 'var(--dsw-alias-label-primary)',
-      }}
-    >
-      <EntryGroup
-        title={t('watchmanGroup')}
-        spec={WATCHMAN_FIELDS}
-        snapshot={watchman}
-        onSave={saveWatchman}
-        t={t}
-      />
-      <EntryGroup
-        title={t('spinGroup')}
-        spec={SPIN_FIELDS}
-        snapshot={spin}
-        onSave={saveSpin}
-        t={t}
-      />
-    </section>
-  )
+  if (view !== 'page') {
+    return (
+      <p style={{ margin: 0, fontSize: 13, color: 'var(--dsw-alias-label-tertiary)' }}>{t(summaryKey)}</p>
+    )
+  }
+
+  return <RowForm spec={fields} snapshot={snapshot} onSave={save} t={t} />
 }
 
 const inputStyle: CSSProperties = {
@@ -335,37 +305,60 @@ const buttonStyle: CSSProperties = {
   cursor: 'pointer',
 }
 
+/** One row's registration facts. */
+interface RowSpec {
+  /** Profile entry id (also the settings namespace). */
+  readonly entry: string
+  /** `plugins.row.config` key: `<package name>#<row id>`. */
+  readonly key: string
+  readonly fields: readonly FieldSpec[]
+  readonly summaryKey: WatchmanKey
+}
+
 /** Required services (cordis fiber inject). */
 export const inject = ['slots', 'locale', 'configForms']
 
 /**
- * Register the configuration section on this bundle's detail page.
+ * Register one configuration page per row while the Host serves its namespace.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'watchman: dictionaries')
 
-  const watchmanForm = ctx.configForms.get<WatchmanValues>(WATCHMAN_ENTRY)
-  const spinForm = ctx.configForms.get<SpinValues>(SPIN_ENTRY)
+  const rows: readonly RowSpec[] = [
+    {
+      entry: WATCHMAN_ENTRY,
+      key: `${BUNDLE_KEY}#${WATCHMAN_ENTRY}`,
+      fields: WATCHMAN_FIELDS,
+      summaryKey: 'watchmanSummary',
+    },
+    {
+      entry: SPIN_ENTRY,
+      key: `${BUNDLE_KEY}#${SPIN_ENTRY}`,
+      fields: SPIN_FIELDS,
+      summaryKey: 'spinSummary',
+    },
+  ]
 
-  // Only show the section while the Host actually serves one of our entries.
-  ctx.effect(() => ctx.configForms.whileServed([WATCHMAN_ENTRY, SPIN_ENTRY], () => ctx.slots.inject('plugins.bundle.config', () => {
-    // Both profile entries share this one bundle: whoever loads first registers
-    // the section, the second load sees the key and leaves it alone.
-    const taken = ctx.slots.entries('plugins.bundle.config').some(entry => entry.options.key === BUNDLE_KEY)
-    if (taken) return () => {}
+  for (const row of rows) {
+    const form = ctx.configForms.get<Record<string, unknown>>(row.entry)
+    ctx.effect(() => ctx.configForms.whileServed([row.entry], () => ctx.slots.inject('plugins.row.config', () => {
+      // Both profile entries share this bundle: whoever loads first registers a
+      // row page, the other load sees its key and leaves it alone.
+      const taken = ctx.slots.entries('plugins.row.config').some(entry => entry.options.key === row.key)
+      if (taken) return () => {}
 
-    return ctx.slots.register({
-      name: 'plugins.bundle.config',
-      key: BUNDLE_KEY,
-      locale: NS,
-      inject: () => ({
-        hooks: { watchman: watchmanForm, spin: spinForm },
-        saveWatchman: (patch: Record<string, number | string>) => writeFields(watchmanForm, patch),
-        saveSpin: (patch: Record<string, number | string>) => writeFields(spinForm, patch),
-      }),
-    }, WatchmanSettingsTab)
-  })), 'watchman: bundle configuration section')
+      return ctx.slots.register({
+        name: 'plugins.row.config',
+        key: row.key,
+        locale: NS,
+        inject: () => ({
+          fields: row.fields,
+          summaryKey: row.summaryKey,
+          hooks: { form },
+          save: (patch: Record<string, number | string>) => writeFields(form, patch),
+        }),
+      }, RowSection)
+    })), `watchman: ${row.entry} row configuration`)
+  }
 }
-
-
