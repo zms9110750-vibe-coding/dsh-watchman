@@ -160,7 +160,7 @@ jobs:
             echo "draft body is not auto-generated; leaving it unchanged"
           fi
           for file in "${draft_files[@]}"; do
-            gh api -X POST \
+            gh api --hostname uploads.github.com -X POST \
               "repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets?name=$(basename "${file}")" \
               -H "Content-Type: application/octet-stream" --input "${file}" > /dev/null
           done
