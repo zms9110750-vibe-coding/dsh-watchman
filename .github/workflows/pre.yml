@@ -64,6 +64,7 @@ jobs:
             n="${tag##*.}"
             if [ "${n}" -gt "${max}" ]; then max="${n}"; fi
           done
+          echo "N=$((max + 1))" >> "${GITHUB_ENV}"
           echo "TAG=v${BASE}-pre.$((max + 1))" >> "${GITHUB_ENV}"
       - name: 打 tag 并发布
         if: env.SKIP != 'true'
@@ -73,6 +74,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "${TAG}" "${TARGET}" -m "pre release ${TAG}"
           git push origin "refs/tags/${TAG}"
+          npm version "${BASE}-pre.${N}" --no-git-tag-version
           npm pack
           gh release create "${TAG}" ./*.tgz --prerelease --verify-tag \
             --title "${TAG}" --notes "milestone ${BASE} is complete (${TARGET:0:7})"

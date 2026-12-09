@@ -64,13 +64,29 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "${TAG}" "${TARGET}" -m "release candidate ${TAG}"
           git push origin "refs/tags/${TAG}"
+          # Pack the draft artifact first: it carries the repository's declared
+          # version, which the rc suffix is about to overwrite in the workspace.
+          mkdir -p dist/draft
           npm pack
-          gh release create "${TAG}" ./*.tgz --prerelease --verify-tag \
+          mv ./*.tgz dist/draft/
+          npm version "${BASE}-rc.${RC_NUMBER}" --no-git-tag-version
+          mkdir -p dist/rc
+          npm pack
+          mv ./*.tgz dist/rc/
+          gh release create "${TAG}" dist/rc/*.tgz --prerelease --verify-tag \
             --title "${TAG}" --notes "release candidate for ${BASE} from ${TARGET:0:7}"
       - name: 维护正式版本的草稿 Release
         if: env.SKIP != 'true'
         run: |
           set -euo pipefail
+          # The rc step stamped package.json with the rc suffix; restore the
+          # repository's own version so the draft artifact carries the version
+          # the release will declare.
+          git checkout -- package.json package-lock.json
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "${pkg}" != "${BASE}" ]; then
+            echo "warning: package.json version ${pkg} != milestone ${BASE}; the draft will carry ${pkg}" >&2
+          fi
           marker='<!-- dsh-watchman:auto -->'
           body="$(mktemp)"
           {
@@ -101,7 +117,7 @@ jobs:
             --jq "[.[] | select(.isDraft and ((.tagName == \"v${BASE}\") or ((.tagName | startswith(\"untagged-\")) and .name == \"${BASE}\")))] | length")"
 
           if [ "${draft_count}" -eq 0 ]; then
-            gh release create "v${BASE}" ./*.tgz --draft --target "${TARGET}" \
+            gh release create "v${BASE}" dist/draft/*.tgz --draft --target "${TARGET}" \
               --title "${BASE}" --notes-file "${body}"
             draft_id="$(find_draft_id)"
             if [ -z "${draft_id}" ]; then
@@ -134,7 +150,7 @@ jobs:
           else
             echo "draft body is not auto-generated; leaving it unchanged"
           fi
-          for file in ./*.tgz; do
+          for file in dist/draft/*.tgz; do
             gh api -X POST \
               "repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets?name=$(basename "${file}")" \
               -H "Content-Type: application/octet-stream" --input "${file}" > /dev/null
