@@ -1,12 +1,13 @@
 /**
  * Watchman settings tab (browser half).
  *
- * One tab under Settings → Plugins that edits the four volatile fields of the
- * `watchman` and `spin-block` entries. Values and writes ride the shared
- * configuration forms service (`ctx.configForms`), whose Host mirror is the
- * `settings` service: a write is validated against the entry's Config schema,
- * persisted through the profile's Cordis patch, and committed into the running
- * volatile references without remounting either plugin entry.
+ * The configuration section of this bundle's detail page in the Plugins
+ * manager: it edits the four volatile fields of the `watchman` and
+ * `spin-block` entries. Values and writes ride the shared configuration forms
+ * service (`ctx.configForms`), whose Host mirror is the `settings` service: a
+ * write is validated against the entry's Config schema, persisted through the
+ * profile's Cordis patch, and committed into the running volatile references
+ * without remounting either plugin entry.
  *
  * This file is the whole client bundle: the module loader hands the factory a
  * `require` that only resolves platform modules, so every helper lives here and
@@ -20,16 +21,18 @@ import type { CSSProperties } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only: pulls `ctx.locale` into this program.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
-// Type-only: pulls `ctx.configForms` and the `settings.plugins.tab` slot type.
+// Type-only: pulls `ctx.configForms` and the settings slot types.
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
+// Type-only: the Plugins page's SlotMap merge (the 'plugins.bundle.config' entry).
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { InjectFace, PropsLocale, PropsRuntime, TranslateNS } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: pulls `ctx.slots` (the renderer-owned registry) into this program.
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 
 /** Dictionary namespace owned by this plugin. */
 const NS = 'watchman'
-/** Stable tab id; also the duplicate-registration guard key. */
-const TAB_ID = 'watchman'
+/** Bundle key of the `plugins.bundle.config` seat (the package name). */
+const BUNDLE_KEY = '@local/dsh-watchman'
 /** Profile entry id behind the reminder side. */
 const WATCHMAN_ENTRY = 'watchman'
 /** Profile entry id behind the blocking side. */
@@ -123,9 +126,9 @@ export interface WatchmanTabInjected {
   saveSpin(patch: Record<string, number | string>): Promise<boolean>
 }
 
-/** Props the renderer composes for this tab. */
+/** Props the renderer composes for this section. */
 export type WatchmanTabProps =
-  PropsRuntime<'settings.plugins.tab'>
+  PropsRuntime<'plugins.bundle.config'>
   & PropsLocale<'watchman'>
   & InjectFace<WatchmanTabInjected>
 
@@ -284,7 +287,7 @@ function EntryGroup<T extends object>(props: {
   )
 }
 
-/** The tab rendered inside Settings → Plugins. */
+/** The section rendered on the bundle's detail page. */
 export function WatchmanSettingsTab(props: WatchmanTabProps) {
   const { t, useWatchman, useSpin, saveWatchman, saveSpin } = props
   const watchman = useWatchman(value => value)
@@ -347,27 +350,25 @@ const buttonStyle: CSSProperties = {
 export const inject = ['slots', 'locale', 'configForms']
 
 /**
- * Register the Watchman tab once Settings serves it.
+ * Register the configuration section on this bundle's detail page.
  * @param ctx - the browser plugin context.
  */
 export function apply(ctx: ClientContext): void {
-  const t = ctx.locale.bind(NS)
   ctx.effect(() => ctx.locale.register(NS, { en, zh }), 'watchman: dictionaries')
 
   const watchmanForm = ctx.configForms.get<WatchmanValues>(WATCHMAN_ENTRY)
   const spinForm = ctx.configForms.get<SpinValues>(SPIN_ENTRY)
 
-  ctx.slots.inject('settings.plugins.tab', () => {
+  // Only show the section while the Host actually serves one of our entries.
+  ctx.effect(() => ctx.configForms.whileServed([WATCHMAN_ENTRY, SPIN_ENTRY], () => ctx.slots.inject('plugins.bundle.config', () => {
     // Both profile entries share this one bundle: whoever loads first registers
-    // the tab, the second load sees the id and leaves it alone.
-    const taken = ctx.slots.entries('settings.plugins.tab').some(entry => entry.options.id === TAB_ID)
+    // the section, the second load sees the key and leaves it alone.
+    const taken = ctx.slots.entries('plugins.bundle.config').some(entry => entry.options.key === BUNDLE_KEY)
     if (taken) return () => {}
 
     return ctx.slots.register({
-      name: 'settings.plugins.tab',
-      id: TAB_ID,
-      order: 40,
-      label: () => t('tab'),
+      name: 'plugins.bundle.config',
+      key: BUNDLE_KEY,
       locale: NS,
       inject: () => ({
         hooks: { watchman: watchmanForm, spin: spinForm },
@@ -375,7 +376,7 @@ export function apply(ctx: ClientContext): void {
         saveSpin: (patch: Record<string, number | string>) => writeFields(spinForm, patch),
       }),
     }, WatchmanSettingsTab)
-  })
+  })), 'watchman: bundle configuration section')
 }
 
 

@@ -53,4 +53,13 @@ describe('packaging contract', () => {
   it('ships the built client bundle', () => {
     assert.ok(pkg.files.includes('lib/client.js'))
   })
+
+  it('registers the configuration section on the bundle page, keyed by package name', () => {
+    const client = readFileSync(`${ROOT}client/index.tsx`, 'utf8')
+    assert.match(client, /name: 'plugins\.bundle\.config'/)
+    assert.match(client, /key: BUNDLE_KEY/)
+    assert.match(client, /BUNDLE_KEY = '@local\/dsh-watchman'/)
+    // The Plugins settings tab was the wrong seat: official plugins own it.
+    assert.doesNotMatch(client, /settings\.plugins\.tab/)
+  })
 })
