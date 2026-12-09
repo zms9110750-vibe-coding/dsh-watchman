@@ -1,0 +1,106 @@
+name: rc
+on:
+  milestone:
+    types: [closed]
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MILESTONE: ${{ github.event.milestone.title }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: 解析版本基数
+        run: |
+          set -euo pipefail
+          if [ -z "${MILESTONE}" ] || [ "${MILESTONE}" = "null" ]; then
+            echo "milestone title is empty; skipping"
+            echo "SKIP=true" >> "${GITHUB_ENV}"
+            exit 0
+          fi
+          if ! printf '%s' "${MILESTONE}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "milestone title '${MILESTONE}' is not a version (expected X.Y.Z); failing" >&2
+            exit 1
+          fi
+          echo "BASE=${MILESTONE}" >> "${GITHUB_ENV}"
+          echo "TARGET=$(git rev-parse HEAD)" >> "${GITHUB_ENV}"
+      - name: 计算 rc 序号并去重
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          git fetch --tags --force origin
+          max=-1
+          for tag in $(git tag --list "v${BASE}-rc.*" | sort -V); do
+            commit="$(git rev-list -n 1 "${tag}")"
+            if [ "${commit}" = "${TARGET}" ]; then
+              echo "same commit already released as ${tag}"
+              echo "SKIP=true" >> "${GITHUB_ENV}"
+              exit 0
+            fi
+            n="${tag##*.}"
+            if [ "${n}" -gt "${max}" ]; then max="${n}"; fi
+          done
+          echo "RC_NUMBER=$((max + 1))" >> "${GITHUB_ENV}"
+          echo "TAG=v${BASE}-rc.$((max + 1))" >> "${GITHUB_ENV}"
+      - name: 打 rc tag 并发布
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${TAG}" "${TARGET}" -m "release candidate ${TAG}"
+          git push origin "refs/tags/${TAG}"
+          npm pack
+          gh release create "${TAG}" ./*.tgz --prerelease --verify-tag \
+            --title "${TAG}" --notes "release candidate for ${BASE} from ${TARGET:0:7}"
+      - name: 维护正式版本的草稿 Release
+        if: env.SKIP != 'true'
+        run: |
+          set -euo pipefail
+          marker='<!-- dsh-watchman:auto -->'
+          body="$(mktemp)"
+          {
+            printf '%s\n\n' "${marker}"
+            printf '## %s\n\n' "${BASE}"
+            printf '候选版本 %s，来自 %s\n\n' "${TAG}" "${TARGET:0:7}"
+            printf '### 变更\n\n'
+            if [ "${RC_NUMBER}" -gt 0 ]; then
+              prev="v${BASE}-rc.$((RC_NUMBER - 1))"
+              git log --oneline --no-decorate "${prev}..${TARGET}"
+            else
+              git log --oneline --no-decorate -n 10 "${TARGET}"
+            fi
+          } > "${body}"
+
+          if ! gh release view "v${BASE}" > /dev/null 2>&1; then
+            gh release create "v${BASE}" ./*.tgz --draft --target "${TARGET}" \
+              --title "${BASE}" --notes-file "${body}"
+            echo "created draft release v${BASE}"
+            exit 0
+          fi
+
+          gh release edit "v${BASE}" --target "${TARGET}"
+          for name in $(gh release view "v${BASE}" --json assets --jq '.assets[].name'); do
+            gh release delete-asset "v${BASE}" "${name}" --yes
+          done
+          if gh release view "v${BASE}" --json body --jq '.body' | grep -qF "${marker}"; then
+            gh release edit "v${BASE}" --notes-file "${body}"
+          else
+            echo "draft body is not auto-generated; leaving it unchanged"
+          fi
+          gh release upload "v${BASE}" ./*.tgz --clobber
+          echo "updated draft release v${BASE}"
