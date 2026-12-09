@@ -87,27 +87,43 @@ jobs:
           } > "${body}"
 
           # A draft release does not create its git tag; the tag appears only
-          # when the draft is published. Find the draft through the release
-          # list, then address it by release id so no step depends on that tag.
-          draft_count="$(gh release list --json tagName,isDraft --limit 100 \
-            --jq "[.[] | select(.isDraft and .tagName == \"v${BASE}\")] | length")"
+          # when the draft is published. While the tag is missing, GitHub parks
+          # the draft under an `untagged-<hash>` tag_name, so every lookup
+          # accepts that placeholder (matched by its title) as well as the final
+          # name, and every write pins tag_name back to v<base>.
+          find_draft_id() {
+            gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq ".[] | select(.draft and ((.tag_name == \"v${BASE}\") or ((.tag_name | startswith(\"untagged-\")) and .name == \"${BASE}\"))) | .id" \
+              | head -n 1
+          }
+
+          draft_count="$(gh release list --json tagName,isDraft,name --limit 100 \
+            --jq "[.[] | select(.isDraft and ((.tagName == \"v${BASE}\") or ((.tagName | startswith(\"untagged-\")) and .name == \"${BASE}\")))] | length")"
 
           if [ "${draft_count}" -eq 0 ]; then
             gh release create "v${BASE}" ./*.tgz --draft --target "${TARGET}" \
               --title "${BASE}" --notes-file "${body}"
-            echo "created draft release v${BASE}"
+            draft_id="$(find_draft_id)"
+            if [ -z "${draft_id}" ]; then
+              echo "created a draft for v${BASE} but could not find its release id" >&2
+              exit 1
+            fi
+            # Pin the tag name immediately: an untagged draft would publish
+            # under its placeholder tag and be invisible to the next run.
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" \
+              -f tag_name="v${BASE}" -f target_commitish="${TARGET}" > /dev/null
+            echo "created draft release v${BASE} (id ${draft_id})"
             exit 0
           fi
 
-          draft_id="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            --jq ".[] | select(.draft and .tag_name == \"v${BASE}\") | .id" | head -n 1)"
+          draft_id="$(find_draft_id)"
           if [ -z "${draft_id}" ]; then
             echo "release list reported a draft for v${BASE}, but no release id was found" >&2
             exit 1
           fi
 
           gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${draft_id}" \
-            -f target_commitish="${TARGET}" > /dev/null
+            -f tag_name="v${BASE}" -f target_commitish="${TARGET}" > /dev/null
           for asset_id in $(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases/${draft_id}/assets?per_page=100" \
             --jq '.[].id'); do
             gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${asset_id}" > /dev/null
