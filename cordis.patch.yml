@@ -1,19 +1,15 @@
-# Watchman bundle patch: two independent entries, one per capability, plus the
-# package-root anchor that carries the client half.
+# Watchman bundle patch: two independent entries, one per capability.
 #
-# Both functional rows carry the documented defaults so an installed profile
-# behaves like the design without extra configuration. A row override replaces
-# the complete `config` object, so a user changing one field still gets the
-# other from here.
+# The `watchman` row uses the package-root name, so this same entry also carries
+# the browser half: the client-module scan only accepts entries whose name
+# resolves to a package manifest, and a subpath name resolves to a file instead.
+#
+# Both rows carry the documented defaults so an installed profile behaves like
+# the design without extra configuration. A row override replaces the complete
+# `config` object, so a user changing one field still gets the other from here.
 - insert:
-    # Inert row: the client-module scan only accepts entries whose name resolves
-    # to a package manifest, and the two functional rows use subpath names. This
-    # entry exists so the browser half is found; it runs no behavior.
-    - id: watchman-client
-      name: '@local/dsh-watchman'
-
     - id: watchman
-      name: '@local/dsh-watchman/watchman'
+      name: '@local/dsh-watchman'
       config:
         intervalMinutes: 5
         message: |-

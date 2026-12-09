@@ -15,13 +15,15 @@ const pkg = JSON.parse(readFileSync(`${ROOT}package.json`, 'utf8')) as {
 const patch = readFileSync(`${ROOT}cordis.patch.yml`, 'utf8')
 
 describe('packaging contract', () => {
-  it('points the package root at the inert anchor plugin', () => {
-    assert.equal(pkg.main, './lib/anchor.js')
-    assert.equal(pkg.types, './lib/anchor.d.ts')
+  it('points the package root at the watchman entry', () => {
+    assert.equal(pkg.main, './lib/watchman.js')
+    assert.equal(pkg.types, './lib/watchman.d.ts')
     assert.deepEqual(pkg.exports['.'], {
-      types: './lib/anchor.d.ts',
-      default: './lib/anchor.js',
+      types: './lib/watchman.d.ts',
+      default: './lib/watchman.js',
     })
+    // The root and the explicit subpath are the same artifact.
+    assert.deepEqual(pkg.exports['.'], pkg.exports['./watchman'])
   })
 
   it('keeps the two functional subpath entries intact', () => {
@@ -35,13 +37,13 @@ describe('packaging contract', () => {
     })
   })
 
-  it('declares exactly one package-root anchor row for the client half', () => {
-    const anchors = patch.match(/id: watchman-client/g) ?? []
-    assert.equal(anchors.length, 1)
-    assert.match(patch, /name: '@local\/dsh-watchman'\s*$/m)
-    // The two functional rows keep their subpath names.
-    assert.match(patch, /id: watchman\n\s+name: '@local\/dsh-watchman\/watchman'/)
-    assert.match(patch, /id: spin-block\n\s+name: '@local\/dsh-watchman\/spin-block'/)
+  it('declares exactly two rows, with the watchman row on the package root', () => {
+    const rows = patch.match(/^\s+- id: /gm) ?? []
+    assert.equal(rows.length, 2)
+    assert.doesNotMatch(patch, /watchman-client/)
+    // The root-name row is what makes the browser half discoverable.
+    assert.match(patch, /- id: watchman\n\s+name: '@local\/dsh-watchman'\n/)
+    assert.match(patch, /- id: spin-block\n\s+name: '@local\/dsh-watchman\/spin-block'/)
   })
 
   it('advertises the browser half', () => {
