@@ -40,13 +40,13 @@ npm install && npm run build
 
 ### tarball
 
-当前仓库没有 release workflow，所以不把"下载 Release"写成既有能力。产物来自：
+仓库已接入组织共享发布工作流（`ci` / `dev` / `pre` / `rc`），但当前尚未发布正式版；下面仍以本地 `npm pack` 演示产物：
 
 ```bash
 npm pack            # 生成 @local-dsh-watchman-0.1.0-dev.0.tgz
 ```
 
-该 tarball 与将来的 Release 附件是同一份内容（`lib/`、`cordis.patch.yml`、`locale/`、`docs/`、`icon.svg`、`README.md`）。之后用 Plugin Manager 或 `dsh plugin add <tarball 路径>` 安装。
+该 tarball 与发布流水线产出的 Release 附件是同一份内容（`lib/`、`cordis.patch.yml`、`locale/`、`docs/`、`icon.svg`、`README.md`）。之后用 Plugin Manager 或 `dsh plugin add <tarball 路径>` 安装。
 
 ## 装好之后
 
@@ -79,4 +79,4 @@ dsh plugin --profile <profile> remove @local/dsh-watchman
 ## 未在本机核实的部分
 
 - `dsh plugin` 的具体子命令形态由 pnpm 决定（`add` / `remove` 直接传给 pnpm）；本文只依据 `@deepseek-ai/dsh` 0.2.2-rc.2 的 `src/plugin.ts` 与 `@deepseek-ai/dsh-plugin-manager/src/operations.ts` 的源码，没有在本机跑过完整安装链路。
-- release workflow 尚不存在，tarball 一节描述的是 `npm pack` 的实际产物。
+- 共享发布工作流尚未在本仓库实际演练；正式版需要从 rc 生成的草稿 Release 手动发布。
